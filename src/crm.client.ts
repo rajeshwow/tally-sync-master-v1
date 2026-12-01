@@ -2,6 +2,7 @@ import axios, { AxiosError } from "axios";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import type { TallyServerOwner } from "./tally-owner";
 
 const CRM_BASE_URL = process.env.CRM_BASE_URL;
 const CRM_TENANT_SLUG = process.env.CRM_TENANT_SLUG;
@@ -82,6 +83,31 @@ const client = axios.create({
   },
   maxBodyLength: Infinity,
   maxContentLength: Infinity,
+});
+
+/**
+ * Windows login whose Tally the agent is reading (owner of the TALLY_URL
+ * port). Sent on every request so each sync job in the CRM records it.
+ */
+let tallyServerUserHeader = "";
+let tallyServerClientHeader = "";
+
+export function setTallyServerUser(
+  user: string | null | undefined,
+  clientPc?: string | null,
+) {
+  tallyServerUserHeader = safeHeader(user);
+  tallyServerClientHeader = safeHeader(clientPc);
+}
+
+client.interceptors.request.use((config) => {
+  if (tallyServerUserHeader) {
+    config.headers.set("X-Tally-Server-User", tallyServerUserHeader);
+  }
+  if (tallyServerClientHeader) {
+    config.headers.set("X-Tally-Server-Client", tallyServerClientHeader);
+  }
+  return config;
 });
 
 type SyncMode = "historical" | "incremental";
@@ -723,6 +749,7 @@ export type AgentLiveStatus = {
   tallyOpenSince: string | null;
   isSyncing: boolean;
   companies?: string[] | null;
+  tallyServer?: TallyServerOwner | null;
 };
 
 export type SyncTurnDecision = {
@@ -741,6 +768,18 @@ function liveStatusBody(status: AgentLiveStatus) {
     tally_open_since: status.tallyOpenSince,
     is_syncing: status.isSyncing,
     companies: status.companies ?? undefined,
+    tally_server: status.tallyServer
+      ? {
+          port: status.tallyServer.port,
+          pid: status.tallyServer.pid,
+          process_name: status.tallyServer.processName,
+          session_id: status.tallyServer.sessionId,
+          session_name: status.tallyServer.sessionName,
+          os_user: status.tallyServer.osUser,
+          client_name: status.tallyServer.clientName,
+          detected_at: status.tallyServer.detectedAt,
+        }
+      : undefined,
   };
 }
 

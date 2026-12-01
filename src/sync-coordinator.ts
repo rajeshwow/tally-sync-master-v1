@@ -4,9 +4,11 @@ import {
   claimSyncTurnFromCrm,
   releaseSyncTurnInCrm,
   sendSourceHeartbeatToCrm,
+  setTallyServerUser,
   type AgentLiveStatus,
   type SyncTurnDecision,
 } from "./crm.client";
+import { detectTallyServerOwner, type TallyServerOwner } from "./tally-owner";
 
 /**
  * Multi-machine coordination.
@@ -50,6 +52,9 @@ let tallyOpen = false;
 let tallyOpenSince: string | null = null;
 let companies: string[] | null = null;
 let companiesFetchedAt = 0;
+let tallyServer: TallyServerOwner | null = null;
+let tallyServerCheckedAt = 0;
+const TALLY_OWNER_REFRESH_MS = 50 * 1000;
 let crmSupportsCoordination = true;
 let heartbeatTimer: NodeJS.Timeout | null = null;
 let isSyncingProvider: () => boolean = () => false;
@@ -88,8 +93,37 @@ async function refreshTallyState(isSyncing: boolean) {
   if (!open) {
     tallyOpenSince = null;
     companies = null;
+    tallyServer = null;
+    tallyServerCheckedAt = 0;
+    setTallyServerUser(null);
   }
   tallyOpen = open;
+
+  // Whose Tally answers on TALLY_URL (another login may have taken the port).
+  if (open && Date.now() - tallyServerCheckedAt > TALLY_OWNER_REFRESH_MS) {
+    tallyServerCheckedAt = Date.now();
+    const owner = await detectTallyServerOwner();
+    if (owner) {
+      const changed =
+        !tallyServer ||
+        tallyServer.pid !== owner.pid ||
+        tallyServer.osUser !== owner.osUser;
+      if (changed) {
+        console.log("[TALLY OWNER] Reading Tally of", {
+          windowsUser: owner.osUser,
+          session: owner.sessionName,
+          clientPc: owner.clientName,
+          process: owner.processName,
+          pid: owner.pid,
+          port: owner.port,
+        });
+        // A different Tally may have different companies loaded.
+        companiesFetchedAt = 0;
+      }
+      tallyServer = owner;
+      setTallyServerUser(owner.osUser, owner.clientName);
+    }
+  }
 
   if (
     open &&
@@ -114,6 +148,7 @@ function currentStatus(isSyncing: boolean): AgentLiveStatus {
     tallyOpenSince,
     isSyncing,
     companies,
+    tallyServer,
   };
 }
 
@@ -211,6 +246,7 @@ export function getSyncCoordinationStatus() {
     tally_open: tallyOpen,
     tally_open_since: tallyOpenSince,
     loaded_companies: companies,
+    tally_server: tallyServer,
     last_decision: { ...lastDecision },
   };
 }
