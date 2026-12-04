@@ -1,4 +1,5 @@
 import { resolveConfiguredTallyCompanies } from "./company-registry";
+import { attachVoucherBaseTypes } from "./voucher-base-types";
 import {
   pushDeliveryChallansToCrm,
   pushOutstandingsToCrm,
@@ -1323,7 +1324,10 @@ async function collectSalesVouchersForCompany(input: {
     () => fetchHistoricalSalesVouchersXml(company.name, { fromDate, toDate }),
   );
 
-  const parsed = parseSalesVouchers(String(xml || "")).filter(isSalesVoucher);
+  const parsed = await attachVoucherBaseTypes(
+    parseSalesVouchers(String(xml || "")).filter(isSalesVoucher),
+    company.name,
+  );
   const guarded = filterByRange(parsed, { fromDate, toDate });
   const withCompany = attachCompany(guarded.inRange, company);
   const unique = uniqueBy(withCompany, (record) =>
@@ -1542,7 +1546,10 @@ async function pushSalesVoucherRange(input: {
     `Sales voucher range ${company.name} ${dateRange.fromDate}-${dateRange.toDate}`,
     () => fetchHistoricalSalesVouchersXml(company.name, dateRange),
   );
-  const parsed = parseSalesVouchers(String(xml || "")).filter(isSalesVoucher);
+  const parsed = await attachVoucherBaseTypes(
+    parseSalesVouchers(String(xml || "")).filter(isSalesVoucher),
+    company.name,
+  );
   const guarded = filterByRange(parsed, dateRange);
   const withCompany = attachCompany(guarded.inRange, company);
 

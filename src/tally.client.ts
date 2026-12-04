@@ -342,6 +342,40 @@ export async function fetchAccountGroupsXml(companyName?: string) {
   return postToTally(xml);
 }
 
+/**
+ * Voucher Type masters (name + parent). A custom voucher type ("Sales Return
+ * GST", "CN-Rate Diff", "GST Sales", ...) always has a predefined Tally type
+ * (Sales, Credit Note, ...) up its parent chain; the CRM uses that to tell
+ * credit notes from sales whatever the client named them.
+ */
+export async function fetchVoucherTypesXml(companyName?: string) {
+  const xml = `
+<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>CRM Voucher Types</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      ${buildStaticVariables(companyName)}
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="CRM Voucher Types" ISMODIFY="No">
+            <TYPE>Voucher Type</TYPE>
+            <FETCH>Name,Parent</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>
+`;
+
+  return postToTally(xml);
+}
+
 export async function fetchStockGroupsXml(companyName?: string) {
   const xml = `
 <ENVELOPE>
