@@ -148,6 +148,8 @@ type PushOptions = {
   toDate?: string | null;
   snapshotId?: string | null;
   snapshotStartedAt?: string | null;
+  /** Totals of everything being sent; the CRM rejects the report if it differs. */
+  controlTotals?: Record<string, { count: number; amount: number }> | null;
   isFullSnapshot?: boolean;
   onProgress?: (event: PushProgressEvent) => void;
 };
@@ -468,6 +470,7 @@ async function pushRecordsToCrm(
         total_records: safeRecords.length,
         snapshot_id: options.snapshotId || null,
         snapshot_started_at: options.snapshotStartedAt || null,
+        control_totals: options.controlTotals || null,
         snapshot_is_full: true,
         snapshot_final_batch: true,
       };
@@ -513,6 +516,7 @@ async function pushRecordsToCrm(
         total_records: safeRecords.length,
         snapshot_id: options.snapshotId || null,
         snapshot_started_at: options.snapshotStartedAt || null,
+        control_totals: options.controlTotals || null,
         snapshot_is_full: Boolean(options.isFullSnapshot),
         snapshot_final_batch:
           Boolean(options.isFullSnapshot) && batchNo === batches.length,

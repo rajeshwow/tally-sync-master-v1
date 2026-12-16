@@ -844,6 +844,47 @@ function uniqueBy<T>(
   return { records: unique, duplicateCount };
 }
 
+/**
+ * One record per party + bill number. Tally can list the same bill on several
+ * lines; they are added up, because dropping a line would lower the total.
+ */
+function mergeOutstandingLines(
+  records: any[],
+  company: TallyCompanyForTransactions,
+): { records: any[]; duplicateCount: number } {
+  const merged = new Map<string, any>();
+  let duplicateCount = 0;
+  const signed = (record: any) =>
+    (record.drCr === "Cr" ? -1 : 1) * toAbsNumber(record.pendingAmount);
+
+  for (const record of records) {
+    const key = getOutstandingDedupeKey(record, company);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...record });
+      continue;
+    }
+    duplicateCount += 1;
+    const net = Math.round((signed(existing) + signed(record)) * 100) / 100;
+    existing.pendingAmount = Math.abs(net);
+    existing.outstandingAmount = Math.abs(net);
+    existing.drCr = net < 0 ? "Cr" : "Dr";
+    existing.billAmount =
+      toAbsNumber(existing.billAmount) + toAbsNumber(record.billAmount);
+  }
+
+  return { records: [...merged.values()], duplicateCount };
+}
+
+function getOutstandingControlTotals(records: any[]) {
+  const side = (type: string) => {
+    const own = records.filter((r) => (r.billType || r.bill_type) === type);
+    const amount = own.reduce((sum, r) => sum + toAbsNumber(r.pendingAmount), 0);
+    return { count: own.length, amount: Math.round(amount * 100) / 100 };
+  };
+  return { receivable: side("receivable"), payable: side("payable") };
+}
+
 function getErrorMessage(error: any) {
   return (
     error?.response?.data?.message ||
@@ -1864,9 +1905,7 @@ async function pushOfficialOutstandings(input: {
 
   const withCompany = attachCompany(guarded, company);
 
-  const unique = uniqueBy(withCompany, (record) =>
-    getOutstandingDedupeKey(record, company),
-  );
+  const unique = mergeOutstandingLines(withCompany, company);
 
   /**
    * Count only the final unique records that are actually queued for CRM.
@@ -1909,6 +1948,7 @@ async function pushOfficialOutstandings(input: {
     snapshotId,
     snapshotStartedAt,
     isFullSnapshot: true,
+    controlTotals: getOutstandingControlTotals(unique.records),
   });
   const uploaded = Number(result?.uploadedRecords ?? unique.records.length ?? 0);
   historicalTransactionsStatus.summary.uploadedRecords += uploaded;
