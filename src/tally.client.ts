@@ -1,4 +1,8 @@
 import axios from "axios";
+import {
+  createDescriptionLoader,
+  keepDescriptionLineBreaks,
+} from "./item-descriptions";
 
 const TALLY_URL = process.env.TALLY_URL;
 const TALLY_REQUEST_TIMEOUT_MS = Number(
@@ -136,7 +140,7 @@ function decodeTallyHttpResponse(data: any) {
 
 function sanitizeTallyXmlResponse(value: any) {
   return (
-    String(value ?? "")
+    keepDescriptionLineBreaks(String(value ?? ""))
       .replace(/^\uFEFF/, "")
       /**
        * Tally sometimes returns invalid XML control chars as numeric refs like &#4;
@@ -496,6 +500,56 @@ export async function fetchOutstandingReportXml(
   return postToTally(xml);
 }
 
+const loadDescriptions = createDescriptionLoader();
+
+/** Makes sure the text typed under each item (serial numbers) is part of the reply. */
+function withItemDescriptions(
+  xml: string,
+  companyName?: string,
+  dateRange?: TallyDateRange,
+) {
+  return loadDescriptions(xml, companyName || "", () =>
+    postToTally(`
+<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>CRM Sales Item Text</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      ${buildStaticVariables(companyName, buildDateRangeVariables(dateRange))}
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="CRM Sales Item Text" ISMODIFY="No">
+            <TYPE>Voucher</TYPE>
+            <BELONGSTO>Yes</BELONGSTO>
+            <FETCH>
+              Date,
+              Guid,
+              VoucherNumber,
+              VoucherTypeName,
+              AllInventoryEntries.StockItemName,
+              AllInventoryEntries.BasicUserDescription
+            </FETCH>
+            <FILTER>OnlySalesItemText</FILTER>
+            <FILTER>DateInSelectedRange</FILTER>
+          </COLLECTION>
+
+          <SYSTEM TYPE="Formulae" NAME="OnlySalesItemText">
+            ($$IsSales:$VoucherTypeName OR $$IsCreditNote:$VoucherTypeName) AND NOT $$IsOrder:$VoucherTypeName
+          </SYSTEM>
+          ${buildDateRangeFilterFormula(dateRange)}
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>
+`),
+  );
+}
+
 export async function fetchSalesOrdersXml(
   companyName?: string,
   dateRange?: TallyDateRange,
@@ -558,7 +612,7 @@ export async function fetchSalesOrdersXml(
 </ENVELOPE>
 `;
 
-  return postToTally(xml);
+  return withItemDescriptions(await postToTally(xml), companyName, dateRange);
 }
 
 function getDeliveryChallanVoucherTypes() {
@@ -832,7 +886,7 @@ export async function fetchHistoricalSalesVouchersXml(
 </ENVELOPE>
 `;
 
-  return postToTally(xml);
+  return withItemDescriptions(await postToTally(xml), companyName, dateRange);
 }
 
 export async function fetchHistoricalPurchaseVouchersXml(

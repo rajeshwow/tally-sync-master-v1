@@ -1,6 +1,6 @@
 {
   "name": "tally-sync-agent",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "FlexLoud production Tally multi-company sync agent",
   "main": "index.js",
   "scripts": {

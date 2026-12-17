@@ -1645,8 +1645,67 @@ async function pushSalesVoucherRange(input: {
     pushed: unique.records.length,
     uploaded,
     duplicates: unique.duplicateCount,
+    ...countItemText(unique.records),
     result,
   };
+}
+
+/** Items sent, and items whose typed text (serials) Tally told us about. */
+function countItemText(records: any[]) {
+  let items = 0;
+  let itemsWithText = 0;
+  for (const record of records || []) {
+    for (const item of record?.items || []) {
+      items += 1;
+      if (Array.isArray(item?.descriptionLines)) itemsWithText += 1;
+    }
+  }
+  return { items, itemsWithText };
+}
+
+/**
+ * Serial back-fill: re-sends one date range of sales invoices + credit notes of one
+ * company. Refuses while any other transaction sync of this module is running.
+ */
+export async function syncSalesVouchersForSerialBackfill(input: {
+  companyName: string;
+  companyGuid?: string | null;
+  fromDate: string;
+  toDate: string;
+}) {
+  if (isHistoricalTransactionsRunning) {
+    throw new Error("Another transaction sync is running");
+  }
+  isHistoricalTransactionsRunning = true;
+  try {
+    const companies = await getCompaniesForSync({
+      companyName: input.companyName,
+      companyGuid: input.companyGuid || null,
+      skipConfiguredAllowlist: true,
+      syncAllLoadedCompanies: true,
+    });
+    const company =
+      companies.find((c) => input.companyGuid && c.guid === input.companyGuid) ||
+      companies.find((c) => normalizeName(c.name) === normalizeName(input.companyName));
+    if (!company) {
+      throw new Error(`Tally company "${input.companyName}" is not loaded`);
+    }
+
+    const result = await pushSalesVoucherRange({
+      company,
+      dateRange: { fromDate: input.fromDate, toDate: input.toDate },
+      syncMode: "historical",
+    });
+    return {
+      vouchers: result.pushed,
+      items: result.items,
+      itemsWithText: result.itemsWithText,
+    };
+  } finally {
+    historicalTransactionsStatus.activeModule = null;
+    historicalTransactionsStatus.activeRange = null;
+    isHistoricalTransactionsRunning = false;
+  }
 }
 
 async function pushPurchaseVoucherRange(input: {

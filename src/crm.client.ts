@@ -726,6 +726,48 @@ export async function updateTallySyncStateInCrm(input: {
   return response.data;
 }
 
+export type SerialBackfillClaim =
+  | { action: "sync"; from_date: string; to_date: string; company_name: string | null }
+  | { action: "wait"; until: string; reason: string | null }
+  | { action: "done" | "paused" };
+
+/** Serial back-fill: which month of this company to re-send next (CRM keeps progress). */
+export async function claimSerialBackfillInCrm(input: {
+  companyName: string;
+  companyGuid?: string | null;
+}): Promise<SerialBackfillClaim> {
+  const response = await client.post("/tally/agent/serial-backfill/claim", {
+    company_name: input.companyName,
+    company_guid: input.companyGuid || null,
+  });
+  return response.data?.data;
+}
+
+export async function completeSerialBackfillInCrm(input: {
+  companyName: string;
+  companyGuid?: string | null;
+  fromDate: string;
+  toDate: string;
+  ok: boolean;
+  error?: string | null;
+  vouchers?: number;
+  items?: number;
+  itemsWithText?: number;
+}) {
+  const response = await client.post("/tally/agent/serial-backfill/complete", {
+    company_name: input.companyName,
+    company_guid: input.companyGuid || null,
+    from_date: input.fromDate,
+    to_date: input.toDate,
+    ok: input.ok,
+    error: input.error || null,
+    vouchers: input.vouchers || 0,
+    items: input.items || 0,
+    items_with_text: input.itemsWithText || 0,
+  });
+  return response.data?.data;
+}
+
 export async function markHistoricalSyncProgressInCrm(input: {
   companyName: string;
   companyGuid?: string | null;

@@ -1,5 +1,6 @@
 import { runHistoricalTransactionsSync } from "./historical-transactions.service";
 import { runFullSync } from "./sync.service";
+import { runSerialBackfillStep } from "./serial-backfill";
 
 let isDailySyncRunning = false;
 
@@ -146,6 +147,17 @@ export async function runDailySync() {
       transactionStatus === "partial_success";
     const skipped = Boolean(transactions?.skipped);
 
+    // One-time back-fill of serials in old invoices, a few months per run (never throws).
+    const serialBackfill =
+      skipped || failed
+        ? []
+        : await runSerialBackfillStep(
+            (((transactions as any)?.companies || []) as any[]).map((c: any) => ({
+              name: c?.name,
+              guid: c?.guid || null,
+            })),
+          );
+
     return completeDailySync({
       skipped,
       status: skipped
@@ -163,6 +175,7 @@ export async function runDailySync() {
       transactions,
       totals: masters?.totals || {},
       failedCompanies: masters?.failedCompanies || [],
+      serialBackfill,
     });
   } catch (error: any) {
     dailySyncStatus.status = "failed";

@@ -1,3 +1,10 @@
+import {
+  areDescriptionsKnown,
+  hasItemDescriptions,
+  keepDescriptionLineBreaks,
+  readItemDescriptionLines,
+} from "./item-descriptions";
+
 function readTag(block: string, tag: string) {
   const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -1463,7 +1470,7 @@ function extractUnitFromQuantityOrRate(
   return rateMatch?.[1]?.trim() || "";
 }
 
-function parseVoucherItems(voucherBlock: string) {
+function parseVoucherItems(voucherBlock: string, descriptionsKnown = false) {
   const allInventoryBlocks =
     voucherBlock.match(
       /<ALLINVENTORYENTRIES\.LIST\b[\s\S]*?<\/ALLINVENTORYENTRIES\.LIST>/gi,
@@ -1560,6 +1567,11 @@ function parseVoucherItems(voucherBlock: string) {
         discount,
         taxAmount,
         tax_amount: taxAmount,
+
+        // Serial numbers typed under the item. Left out when Tally did not say.
+        ...(descriptionsKnown
+          ? { descriptionLines: readItemDescriptionLines(itemBlock) }
+          : {}),
 
         rawTallyData: itemBlock,
         raw_tally_data: itemBlock,
@@ -2175,7 +2187,8 @@ function parseVoucherOrders(
   expectedVoucherType: string,
   options: VoucherOrderParseOptions = {},
 ) {
-  const source = sanitizeTallyXmlText(xml);
+  const source = sanitizeTallyXmlText(keepDescriptionLineBreaks(String(xml ?? "")));
+  const sourceHasDescriptions = hasItemDescriptions(source);
 
   const voucherBlocks = source.match(/<VOUCHER\b[\s\S]*?<\/VOUCHER>/gi) || [];
 
@@ -2229,7 +2242,10 @@ function parseVoucherOrders(
         return null;
       }
 
-      const items = parseVoucherItems(block);
+      const items = parseVoucherItems(
+        block,
+        areDescriptionsKnown(sourceHasDescriptions, block),
+      );
 
       const sourceInventoryBlocks = (() => {
         const allInventoryBlocks =
