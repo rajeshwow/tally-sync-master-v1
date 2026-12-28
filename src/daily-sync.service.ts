@@ -1,6 +1,7 @@
 import { runHistoricalTransactionsSync } from "./historical-transactions.service";
 import { runFullSync } from "./sync.service";
 import { runSerialBackfillStep } from "./serial-backfill";
+import { loadSyncCoverage } from "./sync-coverage";
 
 let isDailySyncRunning = false;
 
@@ -111,6 +112,9 @@ export async function runDailySync() {
       skipConfiguredAllowlist: true,
     };
 
+    // A company that was closed longer than the look-back starts where it stopped.
+    const coverage = await loadSyncCoverage(lookbackDays, range.fromDate);
+
     const masters = await runFullSync(allLoadedCompanySelection);
 
     if (masters?.skipped) {
@@ -129,6 +133,7 @@ export async function runDailySync() {
     const transactions = await runHistoricalTransactionsSync({
       ...range,
       ...allLoadedCompanySelection,
+      ...coverage,
       modules: [
         "sales-vouchers",
         "purchase-vouchers",

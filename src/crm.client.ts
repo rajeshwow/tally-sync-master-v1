@@ -768,6 +768,35 @@ export async function completeSerialBackfillInCrm(input: {
   return response.data?.data;
 }
 
+export type SyncCoverageRow = {
+  company_name: string | null;
+  company_guid: string | null;
+  /** YYYY-MM-DD */
+  covered_until: string;
+};
+
+/** Per company: the date up to which its vouchers are in the CRM without a gap. */
+export async function getSyncCoverageFromCrm(): Promise<SyncCoverageRow[]> {
+  const response = await client.get("/tally/agent/sync-coverage");
+  return Array.isArray(response.data?.data) ? response.data.data : [];
+}
+
+/** The CRM ignores this when the range starts after a gap. */
+export async function advanceSyncCoverageInCrm(input: {
+  companyName: string;
+  companyGuid?: string | null;
+  fromDate: string;
+  toDate: string;
+}): Promise<{ accepted: boolean; covered_until: string | null }> {
+  const response = await client.post("/tally/agent/sync-coverage", {
+    company_name: input.companyName,
+    company_guid: input.companyGuid || null,
+    from_date: input.fromDate,
+    to_date: input.toDate,
+  });
+  return response.data?.data;
+}
+
 export async function markHistoricalSyncProgressInCrm(input: {
   companyName: string;
   companyGuid?: string | null;

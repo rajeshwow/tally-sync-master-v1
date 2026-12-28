@@ -58,6 +58,17 @@ type HistoricalTransactionsRequest = {
   forceRestart?: boolean;
   skipCheckpoints?: boolean;
   syncMode?: "historical" | "incremental";
+  /** Internal: start date per company (YYYYMMDD); used instead of fromDate when it returns one. */
+  getCompanyFromDate?: (company: { name: string; guid?: string | null }) => string | null;
+  /**
+   * Internal: called after each date range, oldest first, while every voucher module of
+   * this and all earlier ranges succeeded. fromDate is the start of the whole company run.
+   */
+  onCompanyCovered?: (input: {
+    company: { name: string; guid?: string | null };
+    fromDate: string;
+    toDate: string;
+  }) => Promise<void>;
 };
 
 type TallyCompanyForTransactions = {
@@ -2025,6 +2036,19 @@ async function pushOfficialOutstandings(input: {
   };
 }
 
+async function isCompanyStillLoaded(company: TallyCompanyForTransactions) {
+  try {
+    const loaded = await getCompaniesForSync({ syncAllLoadedCompanies: true });
+    return loaded.some((item) =>
+      company.guid && item.guid
+        ? item.guid === company.guid
+        : normalizeName(item.name) === normalizeName(company.name),
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function syncCompanyTransactions(input: {
   company: TallyCompanyForTransactions;
   fromDate: string;
@@ -2032,6 +2056,7 @@ async function syncCompanyTransactions(input: {
   modules: HistoricalTransactionModule[];
   skipCheckpoints?: boolean;
   syncMode?: "historical" | "incremental";
+  onCompanyCovered?: HistoricalTransactionsRequest["onCompanyCovered"];
 }) {
   const { company, fromDate, toDate, modules } = input;
   const rangeMonths = getRangeChunkMonths();
@@ -2222,6 +2247,23 @@ async function syncCompanyTransactions(input: {
       purchaseParsed: purchaseResult?.parsed ?? null,
       deliveryChallansParsed: deliveryChallansResult?.parsed ?? null,
     });
+
+    if (input.onCompanyCovered && !companyResult.errors.length) {
+      // Nothing at all in the range: make sure the company was not closed meanwhile.
+      const isEmpty = ![salesResult, purchaseResult, deliveryChallansResult].some(
+        (result) => Number(result?.parsed || 0) > 0,
+      );
+      if (isEmpty && !(await isCompanyStillLoaded(company))) {
+        companyResult.errors.push({
+          moduleName: "company",
+          fromDate: dateRange.fromDate,
+          toDate: dateRange.toDate,
+          error: "Company was closed in Tally during the sync",
+        });
+      } else {
+        await input.onCompanyCovered({ company, fromDate, toDate: dateRange.toDate });
+      }
+    }
   }
 
   if (modules.includes("outstandings")) {
@@ -2391,7 +2433,9 @@ export async function runHistoricalTransactionsSync(
 
     const plans = selectedCompanies.map((company) => {
       const fromDate =
-        normalizeTallyDate(input?.fromDate) || getCompanyStartDate(company);
+        normalizeTallyDate(input?.getCompanyFromDate?.(company)) ||
+        normalizeTallyDate(input?.fromDate) ||
+        getCompanyStartDate(company);
 
       return {
         company,
@@ -2399,6 +2443,11 @@ export async function runHistoricalTransactionsSync(
         toDate,
       };
     });
+
+    // Companies with a long catch-up go last, so the others do not wait for them.
+    if (input?.getCompanyFromDate) {
+      plans.sort((a, b) => b.fromDate.localeCompare(a.fromDate));
+    }
 
     historicalTransactionsStatus.summary.modulesTotal = plans.reduce(
       (sum, plan) => {
@@ -2435,6 +2484,7 @@ export async function runHistoricalTransactionsSync(
           modules,
           skipCheckpoints: Boolean(input?.skipCheckpoints),
           syncMode: input?.syncMode || "historical",
+          onCompanyCovered: input?.onCompanyCovered,
         }),
       );
     }
